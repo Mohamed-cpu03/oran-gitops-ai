@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traffic-ctl
+  labels:
+    app: traffic-ctl
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traffic-ctl
+  template:
+    metadata:
+      labels:
+        app: traffic-ctl
+    spec:
+      containers:
+        - name: traffic
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "traffic.py"]
+          env:
+            - name: BASE_LOAD
+              value: {{ .Values.traffic.baseLoad | quote }}
+          ports:
+            - containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traffic-ctl
+spec:
+  selector:
+    app: traffic-ctl
+  ports:
+    - port: 8080
+      targetPort: 8080

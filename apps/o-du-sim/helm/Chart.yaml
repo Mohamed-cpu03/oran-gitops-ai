@@ -1,0 +1,5 @@
+apiVersion: v2
+name: o-du-sim
+description: O-DU simulee (CNF Open RAN) pour le PoC GitOps + IA
+version: 0.1.0
+appVersion: "1.0"

@@ -1,0 +1,9 @@
+# Intention de l'operateur (niveau SMO / Non-RT). Modifiable uniquement par un humain.
+intent:
+  name: urllc-low-latency
+  max_latency_ms: 10     # objectif principal : latence < 10 ms
+  max_cpu_load: 0.75     # objectif secondaire
+  min_replicas: 1
+  max_replicas: 5
+  max_step: 2            # variation max par decision (cf. max_delta_per_step du paper)
+  cooldown_s: 120        # delai minimal entre deux changements

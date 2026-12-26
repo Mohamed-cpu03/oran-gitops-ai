@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: o-du-sim
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Mohamed-cpu03/oran-gitops-ai.git   # <-- a remplacer
+    targetRevision: main
+    path: apps/o-du-sim/helm
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: oran
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true        # annule les modifications manuelles (drift)
+    syncOptions:
+      - CreateNamespace=true

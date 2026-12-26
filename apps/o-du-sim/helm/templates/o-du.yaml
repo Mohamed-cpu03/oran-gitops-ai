@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: o-du-sim
+  labels:
+    app: o-du-sim
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: o-du-sim
+  template:
+    metadata:
+      labels:
+        app: o-du-sim
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: o-du
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "app.py"]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: TRAFFIC_URL
+              value: "http://traffic-ctl:8080/load"
+          ports:
+            - containerPort: 8000
+              name: metrics
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
