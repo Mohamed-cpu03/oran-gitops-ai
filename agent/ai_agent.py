@@ -24,7 +24,7 @@ def predicted_latency(cpu):
     une regression scikit-learn apprise sur les couples (cpu, latence) observes."""
     return 2 + 20 * min(1.0, cpu) ** 2
 
-def decide(total_traffic, intent, current):
+def decide(total_traffic, intent, current, model=None):
     """Plus petit nombre de pods qui respecte l'intention (avec 20 % de marge), borne par la
     politique : montee limitee a max_step, descente d'un pod a la fois."""
     lo, hi = intent["min_replicas"], intent["max_replicas"]
@@ -32,7 +32,7 @@ def decide(total_traffic, intent, current):
     desired = hi
     for n in range(lo, hi + 1):
         c = total_traffic / n
-        if predicted_latency(c) <= target and c <= intent["max_cpu_load"]:
+        if (model or predicted_latency)(c) <= target and c <= intent["max_cpu_load"]:
             desired = n
             break
     if desired > current:
@@ -71,7 +71,7 @@ def check_buckets(raw):
             out.append("pending")
     return out
 
-def propose_change(repo, old, new, why, merge):
+def propose_change(repo, old, new, why, merge, human=False):
     branch = f"ai/scale-{old}-to-{new}-{int(time.time())}"
     sh(["git", "checkout", "-B", branch, "origin/main"], repo)
     path = f"{repo}/{VALUES}"
@@ -80,10 +80,14 @@ def propose_change(repo, old, new, why, merge):
     sh(["git", "add", VALUES], repo)
     sh(["git", "commit", "-m", f"ai-agent: replicaCount {old} -> {new}"], repo)
     sh(["git", "push", "-u", "origin", branch], repo)
-    sh(["gh", "pr", "create", "--base", "main", "--head", branch,
-        "--title", f"[AI] replicaCount {old} -> {new}", "--body", why], repo)
+    r = sh(["gh", "pr", "create", "--base", "main", "--head", branch,
+            "--title", f"[AI] replicaCount {old} -> {new}", "--body", why], repo)
+    url = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else branch
     print(f"PR ouverte : {branch}", flush=True)
     if not merge:
+        if human:
+            print(f"VALIDATION HUMAINE REQUISE : {url}", flush=True)
+            print(f"  -> apres CI verte : gh pr merge {branch} --squash --delete-branch", flush=True)
         return "opened"
     for _ in range(36):                       # attend la CI jusqu'a 3 min
         time.sleep(5)
@@ -112,7 +116,23 @@ def tick(a, state):
     if total is None:
         print("Pas de metriques Prometheus, on attend.", flush=True)
         return
-    new, desired = decide(total, intent, current)
+    model = None
+    if a.learn:
+        if time.time() - state.get("fit_at", 0) > a.refit:
+            state["fit_at"] = time.time()
+            try:
+                from latency_model import fit_from_prometheus
+                m, info = fit_from_prometheus(a.prom, minutes=a.learn_minutes)
+            except ImportError:
+                m, info = None, "scikit-learn absent : pip install -r agent/requirements.txt"
+            state["model"] = m
+            if m:
+                print(f"MODELE APPRIS : latence = {info['a']:.2f} + {info['b']:.2f}*cpu + "
+                      f"{info['c']:.2f}*cpu^2 (R2={info['r2']:.3f}, n={info['n']})", flush=True)
+            else:
+                print(f"Modele appris indisponible ({info}) : modele par defaut.", flush=True)
+        model = state.get("model")
+    new, desired = decide(total, intent, current, model)
     if a.force_replicas is not None:
         new = a.force_replicas
         print(f"[DEMO] IA defaillante simulee : propose replicaCount={new}", flush=True)
@@ -127,14 +147,16 @@ def tick(a, state):
            f"**Intention** : latence < {intent['max_latency_ms']} ms, CPU < {intent['max_cpu_load']}\n\n"
            f"**Decision** : replicaCount {current} -> {new} (souhaite {desired}, "
            f"max_step={intent['max_step']})\n\n"
-           f"Latence predite avec {new} pods : {predicted_latency(total / new):.1f} ms")
+           f"Modele : {'appris (scikit-learn)' if model else 'formule par defaut'}\n\n"
+           f"Latence predite avec {new} pods : {(model or predicted_latency)(total / new):.1f} ms")
     if a.dry_run:
         print("[dry-run] PR non creee :\n" + why, flush=True)
         return
     if open_ai_prs(a.repo):
         print("Une PR de l'agent est deja ouverte : on attend.", flush=True)
         return
-    result = propose_change(a.repo, current, new, why, merge=not a.no_merge)
+    result = propose_change(a.repo, current, new, why, merge=not (a.no_merge or a.human),
+                            human=a.human)
     if result in ("merged", "blocked", "timeout"):
         state["last"] = time.time()
 
@@ -146,6 +168,11 @@ if __name__ == "__main__":
     p.add_argument("--once", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--no-merge", action="store_true", help="ouvre la PR sans la fusionner")
+    p.add_argument("--human", action="store_true",
+                   help="humain dans la boucle : l'agent ouvre la PR, un humain la fusionne")
+    p.add_argument("--learn", action="store_true", help="utilise un modele de latence appris (scikit-learn)")
+    p.add_argument("--learn-minutes", type=int, default=60, help="fenetre d'apprentissage (minutes)")
+    p.add_argument("--refit", type=int, default=300, help="reapprentissage toutes les N secondes")
     p.add_argument("--force-replicas", type=int, help="DEMO : simule une IA qui se trompe")
     a = p.parse_args()
     state = {"last": 0.0}
