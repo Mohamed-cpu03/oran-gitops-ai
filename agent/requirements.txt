@@ -1,2 +1,5 @@
 requests
 pyyaml
+scikit-learn
+numpy
+matplotlib
