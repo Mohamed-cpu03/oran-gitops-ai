@@ -11,11 +11,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pyyaml
+      - run: pip install pyyaml yamllint==1.37.1
       - name: Policy-as-Code (bornes, limites, tag)
         run: python ci/validate_values.py
+      - name: yamllint
+        run: yamllint -d relaxed apps/o-du-sim/helm/values.yaml intent argocd .github/workflows
       - uses: azure/setup-helm@v4
       - name: Helm lint + template
         run: |
           helm lint apps/o-du-sim/helm
           helm template o-du-sim apps/o-du-sim/helm > /dev/null
+      - name: kubeconform (schemas Kubernetes)
+        shell: bash
+        run: |
+          curl -sSfL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          helm template o-du-sim apps/o-du-sim/helm | ./kubeconform -strict -summary
+      - name: Construire l'image
+        run: docker build -t o-du-sim:ci apps/o-du-sim
+      - name: Scan Trivy (rapport seulement)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: o-du-sim:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
