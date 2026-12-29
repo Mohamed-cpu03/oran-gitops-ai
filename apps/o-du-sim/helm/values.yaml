@@ -16,3 +16,4 @@ resources:
 
 traffic:
   baseLoad: 0.4
+replicaCount: 1
