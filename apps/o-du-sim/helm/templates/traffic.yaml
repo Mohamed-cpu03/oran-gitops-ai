@@ -6,6 +6,7 @@ metadata:
     app: traffic-ctl
 spec:
   replicas: 1
+  replcas: 1
   selector:
     matchLabels:
       app: traffic-ctl
