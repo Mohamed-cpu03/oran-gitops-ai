@@ -10,7 +10,7 @@ button{font-size:17px;font-weight:700;border:0;border-radius:10px;padding:12px 1
 button.red{background:#c62828}button.grey{background:#51617f}button:disabled{opacity:.5}
 .pr{border-top:1px solid #24406f;padding:8px 0;font-size:14px}
 .tag{display:inline-block;border-radius:6px;padding:2px 8px;margin:4px 6px 0 0;background:#51617f;font-size:13px}
-.SUCCESS{background:#1b7f3b}.FAILURE{background:#c62828}svg{width:100%;height:auto;max-height:52vh}
+.SUCCESS{background:#1b7f3b}.FAILURE{background:#c62828}svg{width:100%;height:auto;max-height:46vh}
 </style></head><body>
 <h1>Le stade en direct — l’IA propose, le Gardien vérifie</h1>
 <small>Simulation locale : valeurs issues de Prometheus, sans radio réelle.</small>
@@ -23,7 +23,10 @@ button.red{background:#c62828}button.grey{background:#51617f}button:disabled{opa
 <line x1="300" y1="110" x2="300" y2="240" stroke="#fff"/><circle cx="300" cy="175" r="30" fill="none" stroke="#fff"/>
 <g id="antennas"></g></svg>
 <button onclick="act('match',this)">Début du match</button><button class="grey" onclick="act('end',this)">Fin du match</button>
-<button class="red" onclick="act('trick',this)">Tromper l’IA</button><div id="msg"></div></div>
+<button class="red" onclick="act('trick',this)">Tromper l’IA</button><br>
+<button class="red" onclick="act('crazy',this)">B · IA défaillante (50)</button>
+<button class="grey" onclick="act('drift',this)">C · Modifier à la main</button>
+<button class="grey" onclick="act('undo',this)">D · Annuler la décision</button><div id="msg"></div></div>
 <div class="card"><b>Décisions (GitHub)</b><div id="prs">Chargement…</div></div></div>
 <script>
 const $=id=>document.getElementById(id), NS='http://www.w3.org/2000/svg';
@@ -53,7 +56,7 @@ function draw(s){
 }
 async function act(a,b){b.disabled=true;$('msg').textContent='Commande envoyée…';
  try{const r=await fetch('/api/'+a,{method:'POST',headers:{'X-Demo':'1'}});const j=await r.json();
- $('msg').textContent=r.ok?'OK':'Erreur : '+j.error}catch(e){$('msg').textContent='Serveur injoignable'}b.disabled=false}
+ $('msg').textContent=r.ok?j.msg:'Erreur : '+j.error}catch(e){$('msg').textContent='Serveur injoignable'}b.disabled=false}
 async function loop(){try{draw(await(await fetch('/api/state')).json())}catch(e){$('msg').textContent='Serveur injoignable'}setTimeout(loop,2000)}
 loop();
 </script></body></html>

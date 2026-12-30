@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tableau de bord du stade. Lancer depuis la racine du depot : python dashboard/server.py
 Ecoute seulement sur 127.0.0.1:8050."""
-import argparse, base64, json, pathlib, re, subprocess, time
+import argparse, base64, json, pathlib, re, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import requests
 
@@ -47,25 +47,93 @@ def pull_requests():
     return cache["prs"]
 
 
-def trick():
-    """Simule une IA compromise : PR directe (sans passer par l'agent) qui demande 2 pods de trop."""
-    base = "repos/{owner}/{repo}"
-    sha = run(["gh", "api", f"{base}/git/ref/heads/main", "--jq", ".object.sha"]).strip()
-    f = json.loads(run(["gh", "api", f"{base}/contents/{VALUES}?ref={sha}"]))
+BASE = "repos/{owner}/{repo}"
+
+
+def read_main():
+    sha = run(["gh", "api", f"{BASE}/git/ref/heads/main", "--jq", ".object.sha"]).strip()
+    f = json.loads(run(["gh", "api", f"{BASE}/contents/{VALUES}?ref={sha}"]))
     text = base64.b64decode(f["content"]).decode()
-    current = int(re.search(r"^replicaCount:\s*(\d+)", text, re.M).group(1))
-    new = current + 2 if current <= 3 else current + 1
-    if new > 5:
-        raise RuntimeError("Attendez le retour a moins de 5 pods.")
+    return sha, f["sha"], text, int(re.search(r"^replicaCount:\s*(\d+)", text, re.M).group(1))
+
+
+def propose(new, kind, title, body):
+    """PR directe par l'API GitHub : ne touche pas au dossier utilise par l'agent."""
+    sha, blob, text, current = read_main()
     text = re.sub(r"^replicaCount:.*$", f"replicaCount: {new}", text, flags=re.M)
-    branch = f"ai/trick-{int(time.time())}"
-    run(["gh", "api", f"{base}/git/refs", "-f", f"ref=refs/heads/{branch}", "-f", f"sha={sha}"])
-    run(["gh", "api", "-X", "PUT", f"{base}/contents/{VALUES}", "-f", f"branch={branch}",
-         "-f", f"sha={f['sha']}", "-f", f"message=ai-trompee: replicaCount {current} -> {new}",
+    branch = f"ai/{kind}-{int(time.time())}"
+    run(["gh", "api", f"{BASE}/git/refs", "-f", f"ref=refs/heads/{branch}", "-f", f"sha={sha}"])
+    run(["gh", "api", "-X", "PUT", f"{BASE}/contents/{VALUES}", "-f", f"branch={branch}",
+         "-f", f"sha={blob}", "-f", f"message={kind}: replicaCount {current} -> {new}",
          "-f", "content=" + base64.b64encode(text.encode()).decode()])
     run(["gh", "pr", "create", "--base", "main", "--head", branch,
-         "--title", f"[IA TROMPEE] replicaCount {current} -> {new}",
-         "--body", "Demonstration : proposition volontairement fausse."])
+         "--title", f"{title} replicaCount {current} -> {new}", "--body", body])
+    return branch
+
+
+def trick():
+    current = read_main()[3]
+    if current > 3:
+        raise RuntimeError("Attendez le retour a 3 pods ou moins.")
+    propose(current + 2, "trick", "[IA TROMPEE]", "Demonstration : proposition volontairement fausse.")
+    return "Proposition fausse envoyee : regardez le Gardien."
+
+
+def crazy():
+    propose(50, "crazy", "[IA DEFAILLANTE]", "Demonstration : 50 pods demandes.")
+    return "50 pods demandes : la CI et le Gardien doivent refuser."
+
+
+def merge_when_green(branch):
+    for _ in range(36):
+        time.sleep(5)
+        try:
+            d = json.loads(run(["gh", "pr", "view", branch, "--json", "state,statusCheckRollup"]))
+            res = {(c.get("name") or c.get("context")): (c.get("conclusion") or c.get("state") or "").upper()
+                   for c in d["statusCheckRollup"] or []}
+            if d["state"] != "OPEN" or "FAILURE" in res.values():
+                return
+            if res.get("validate") == "SUCCESS" and res.get("gardien") == "SUCCESS":
+                run(["gh", "pr", "merge", branch, "--squash"])
+                return
+        except Exception as e:
+            print("fusion:", e)
+
+
+def undo():
+    """Retour a la valeur d'avant la derniere decision de l'agent, par une nouvelle PR."""
+    prs = json.loads(run(["gh", "pr", "list", "--state", "merged", "--limit", "30",
+                          "--json", "number,title"]))
+    current = read_main()[3]
+    for p in sorted(prs, key=lambda x: -x["number"]):
+        m = re.match(r"\[AI\] replicaCount (\d+) -> (\d+)", p["title"])
+        if m:
+            old, new = int(m.group(1)), int(m.group(2))
+            if new != current:
+                raise RuntimeError("La derniere decision de l'agent n'est plus en place.")
+            branch = propose(old, "undo", "[RETOUR]", f"Annule la decision de la PR #{p['number']}.")
+            threading.Thread(target=merge_when_green, args=(branch,), daemon=True).start()
+            return f"Annulation de la PR #{p['number']} demandee."
+    raise RuntimeError("Aucune decision de l'agent a annuler.")
+
+
+def cluster_pods():
+    return int(run(["kubectl", "-n", "oran", "get", "deploy", "o-du-sim",
+                    "-o", "jsonpath={.spec.replicas}"]))
+
+
+def drift():
+    wanted = read_main()[3]
+    if wanted == 5:
+        raise RuntimeError("Deja a 5 pods : attendez.")
+    start = time.time()
+    run(["bash", "scripts/drift.sh"])
+    while time.time() - start < 90:
+        if cluster_pods() == wanted:
+            return (f"Cluster force a 5 pods : Argo CD est revenu a {wanted} "
+                    f"en {time.time() - start:.0f} s environ.")
+        time.sleep(0.5)
+    return "Cluster force a 5 pods : pas encore corrige, regardez Argo CD."
 
 
 class H(BaseHTTPRequestHandler):
@@ -96,16 +164,13 @@ class H(BaseHTTPRequestHandler):
         # en-tete obligatoire : une autre page web ne peut pas declencher une action
         if self.headers.get("X-Demo") != "1":
             return self.send(403, "{}")
+        actions = {"/api/match": lambda: run(["bash", "scripts/spike.sh", "1.6"]) and "Le match commence.",
+                   "/api/end": lambda: run(["bash", "scripts/spike.sh", "0.4"]) and "Fin du match.",
+                   "/api/trick": trick, "/api/crazy": crazy, "/api/drift": drift, "/api/undo": undo}
+        if self.path not in actions:
+            return self.send(404, "{}")
         try:
-            if self.path == "/api/match":
-                run(["bash", "scripts/spike.sh", "1.6"])
-            elif self.path == "/api/end":
-                run(["bash", "scripts/spike.sh", "0.4"])
-            elif self.path == "/api/trick":
-                trick()
-            else:
-                return self.send(404, "{}")
-            self.send(200, json.dumps({"ok": True}))
+            self.send(200, json.dumps({"msg": actions[self.path]()}))
         except Exception as e:
             self.send(500, json.dumps({"error": str(e)[:300]}))
 
