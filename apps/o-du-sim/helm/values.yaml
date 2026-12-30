@@ -1,5 +1,5 @@
 # Fichier modifie par l'agent IA (via Pull Request). Ne changer que replicaCount.
-replicaCount: 3
+replicaCount: 2
 
 image:
   repository: o-du-sim
