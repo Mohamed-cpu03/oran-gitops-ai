@@ -16,6 +16,12 @@ if not values.get("resources", {}).get("limits"):
 if str(values.get("image", {}).get("tag", "latest")) == "latest":
     errors.append("le tag d'image 'latest' est interdit")
 
+ocu = values.get("ocu", {})
+if ocu.get("enabled"):
+    n = ocu.get("replicas")
+    if type(n) is not int or not 1 <= n <= 3:
+        errors.append(f"ocu.replicas={n!r} hors bornes [1, 3]")
+
 if errors:
     print("POLICY CHECK FAILED :")
     for e in errors:
