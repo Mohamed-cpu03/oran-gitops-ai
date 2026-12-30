@@ -7,8 +7,8 @@ echo "== 1. Cluster Kind =="
 kind create cluster --name oran
 
 echo "== 2. Image du simulateur =="
-docker build -t o-du-sim:1.0 apps/o-du-sim
-kind load docker-image o-du-sim:1.0 --name oran
+docker build -t o-du-sim:1.1 apps/o-du-sim
+kind load docker-image o-du-sim:1.1 --name oran
 
 echo "== 3. Argo CD =="
 kubectl create namespace argocd

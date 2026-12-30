@@ -1,0 +1,37 @@
+{{- if .Values.ocu.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: o-cu-sim
+  labels:
+    app: o-cu-sim
+spec:
+  replicas: {{ .Values.ocu.replicas }}
+  selector:
+    matchLabels:
+      app: o-cu-sim
+  template:
+    metadata:
+      labels:
+        app: o-cu-sim
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: o-cu
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "cu.py"]
+          env:
+            - name: CU_REPLICAS
+              value: {{ .Values.ocu.replicas | quote }}
+            - name: TRAFFIC_URL
+              value: "http://traffic-ctl:8080/load"
+          ports:
+            - containerPort: 8000
+              name: metrics
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+{{- end }}
