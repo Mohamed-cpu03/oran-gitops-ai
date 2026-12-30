@@ -23,6 +23,12 @@ gh pr create --base main --head "$BR" \
 echo "Attente de la CI..."
 sleep 8
 gh pr checks "$BR" --watch
+echo "Attente du Gardien..."
+for _ in $(seq 1 24); do
+  gh pr view "$BR" --json statusCheckRollup | grep -q '"gardien"' && break
+  sleep 5
+done
+gh pr checks "$BR" --watch
 gh pr merge "$BR" --squash --delete-branch
 git checkout main
 git pull --ff-only

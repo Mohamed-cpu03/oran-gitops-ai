@@ -1,0 +1,59 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Stade 5G — simulation</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#07152e;color:#fff;padding:14px 22px}
+h1{margin:0;font-size:24px}small{color:#9fb6dd}
+.grid{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;margin-top:12px}
+.card{background:#0f2347;border-radius:14px;padding:14px}
+.kpi{display:flex;gap:12px;margin-top:12px}.kpi div{flex:1;background:#0f2347;border-radius:14px;padding:10px;text-align:center}
+.kpi b{display:block;font-size:42px}.ok{color:#4ade80}.bad{color:#f87171}
+button{font-size:17px;font-weight:700;border:0;border-radius:10px;padding:12px 18px;margin:12px 8px 0 0;cursor:pointer;background:#3d93ff;color:#fff}
+button.red{background:#c62828}button.grey{background:#51617f}button:disabled{opacity:.5}
+.pr{border-top:1px solid #24406f;padding:8px 0;font-size:14px}
+.tag{display:inline-block;border-radius:6px;padding:2px 8px;margin:4px 6px 0 0;background:#51617f;font-size:13px}
+.SUCCESS{background:#1b7f3b}.FAILURE{background:#c62828}svg{width:100%;height:auto;max-height:52vh}
+</style></head><body>
+<h1>Le stade en direct — l’IA propose, le Gardien vérifie</h1>
+<small>Simulation locale : valeurs issues de Prometheus, sans radio réelle.</small>
+<div class="kpi">
+<div>Trafic<b id="traffic">–</b></div><div>Latence O-DU<b id="latency">–</b>objectif &lt; 10 ms</div>
+<div>Pods O-DU<b id="pods">–</b></div><div>Latence O-CU<b id="cu">–</b></div></div>
+<div class="grid"><div class="card">
+<svg viewBox="0 0 600 340"><ellipse cx="300" cy="175" rx="285" ry="155" fill="#152c57" stroke="#3d93ff" stroke-width="3"/>
+<g id="crowd"></g><rect x="185" y="110" width="230" height="130" rx="8" fill="#1b7f3b"/>
+<line x1="300" y1="110" x2="300" y2="240" stroke="#fff"/><circle cx="300" cy="175" r="30" fill="none" stroke="#fff"/>
+<g id="antennas"></g></svg>
+<button onclick="act('match',this)">Début du match</button><button class="grey" onclick="act('end',this)">Fin du match</button>
+<button class="red" onclick="act('trick',this)">Tromper l’IA</button><div id="msg"></div></div>
+<div class="card"><b>Décisions (GitHub)</b><div id="prs">Chargement…</div></div></div>
+<script>
+const $=id=>document.getElementById(id), NS='http://www.w3.org/2000/svg';
+function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);parent.appendChild(e);return e}
+const seats=[];for(let r=0;r<4;r++)for(let i=0;i<90;i++){const a=i/90*2*Math.PI+r*.035;
+seats.push(el('circle',{cx:300+(268-r*26)*Math.cos(a),cy:175+(141-r*19)*Math.sin(a),r:4.5,fill:'#2b447a'},$('crowd')))}
+seats.sort(()=>Math.random()-.5);
+function draw(s){
+ const f=(v,d,u)=>v==null?'–':v.toFixed(d)+u;
+ $('traffic').textContent=f(s.traffic,1,'');$('pods').textContent=f(s.pods,0,'');$('cu').textContent=f(s.cu,1,' ms');
+ $('latency').textContent=f(s.latency,1,' ms');$('latency').className=s.latency==null?'':s.latency<10?'ok':'bad';
+ const full=Math.round(seats.length*Math.min(1,(s.traffic||0)/1.6));
+ seats.forEach((c,i)=>c.setAttribute('fill',i<full?'#ffd54a':'#2b447a'));
+ const g=$('antennas');g.textContent='';const n=s.pods||0;
+ for(let i=0;i<n;i++){const x=300+(i-(n-1)/2)*48,col=s.latency<10?'#4ade80':'#f87171';
+  el('path',{d:`M${x} 160 L${x-12} 205 L${x+12} 205 Z`,fill:'none',stroke:'#fff','stroke-width':3},g);
+  el('circle',{cx:x,cy:158,r:9,fill:col},g);
+  el('text',{x:x,y:225,fill:'#fff','text-anchor':'middle','font-size':12},g).textContent='O-DU'}
+ const box=$('prs');box.textContent='';
+ for(const p of s.prs){const d=document.createElement('div');d.className='pr';
+  const state={OPEN:'en cours',MERGED:'déployée',CLOSED:'rejetée'}[p.state]||p.state;
+  d.textContent=`#${p.number} ${p.title} — ${state}`;d.appendChild(document.createElement('br'));
+  for(const [name,c] of Object.entries(p.checks)){const t=document.createElement('span');t.className='tag '+c.result;
+   t.textContent=(name==='gardien'?'Gardien':'CI')+(c.result==='SUCCESS'?' ✓':c.result==='FAILURE'?' ✗':' …');d.appendChild(t)}
+  const g2=p.checks.gardien;if(g2&&g2.why){const w=document.createElement('div');w.textContent=g2.why;w.className=g2.result==='FAILURE'?'bad':'';d.appendChild(w)}
+  box.appendChild(d)}
+}
+async function act(a,b){b.disabled=true;$('msg').textContent='Commande envoyée…';
+ try{const r=await fetch('/api/'+a,{method:'POST',headers:{'X-Demo':'1'}});const j=await r.json();
+ $('msg').textContent=r.ok?'OK':'Erreur : '+j.error}catch(e){$('msg').textContent='Serveur injoignable'}b.disabled=false}
+async function loop(){try{draw(await(await fetch('/api/state')).json())}catch(e){$('msg').textContent='Serveur injoignable'}setTimeout(loop,2000)}
+loop();
+</script></body></html>
