@@ -71,6 +71,15 @@ def check_buckets(raw):
             out.append("pending")
     return out
 
+def all_checks_present(raw):
+    """Vrai si la CI « validate » ET le statut « gardien » sont tous les deux publies."""
+    try:
+        items = json.loads(raw or "{}").get("statusCheckRollup") or []
+    except ValueError:
+        return False
+    names = {c.get("name") or c.get("context") for c in items}
+    return {"validate", "gardien"} <= names
+
 def propose_change(repo, old, new, why, merge, human=False):
     branch = f"ai/scale-{old}-to-{new}-{int(time.time())}"
     sh(["git", "checkout", "-B", branch, "origin/main"], repo)
@@ -94,16 +103,16 @@ def propose_change(repo, old, new, why, merge, human=False):
         r = sh(["gh", "pr", "view", branch, "--json", "statusCheckRollup"], repo, check=False)
         buckets = check_buckets(r.stdout)
         if "fail" in buckets:
-            print("CI ROUGE -> PR BLOQUEE (garde-fou Policy-as-Code). Aucun deploiement.", flush=True)
+            print("CONTROLE ROUGE (CI ou Gardien) -> PR BLOQUEE. Aucun deploiement.", flush=True)
             sh(["git", "checkout", "main"], repo, check=False)
             return "blocked"
-        if buckets and all(b == "pass" for b in buckets):
+        if all_checks_present(r.stdout) and all(b == "pass" for b in buckets):
             sh(["gh", "pr", "merge", branch, "--squash", "--delete-branch"], repo)
             print("CI verte -> PR fusionnee. Argo CD va synchroniser.", flush=True)
             sh(["git", "checkout", "main"], repo)
             sh(["git", "pull", "--ff-only"], repo)
             return "merged"
-    print("Timeout CI : PR laissee ouverte.", flush=True)
+    print("Timeout : PR laissee ouverte. Le Gardien tourne-t-il ?", flush=True)
     return "timeout"
 
 def tick(a, state):
